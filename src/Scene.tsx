@@ -13,7 +13,7 @@ import { ThreeCanvas } from "@remotion/three";
 import { whoosh } from "@remotion/sfx";
 
 // -----------------------------------------------------------------------------
-// SCENE3D CINEMATIC — 90 seconds | 30 fps | 1080 x 1920 | 5 distinct chapters
+// SCENE3D CINEMATIC — 60 seconds | 30 fps | 1080 x 1920 | 5 distinct chapters
 // CPU-optimized Three.js scene: no post-processing, fewer geometry segments,
 // fewer lights, basic materials for secondary objects, and deterministic frame motion.
 // The canvas DPR is intentionally lower than 1 to reduce software rasterization cost;
@@ -21,13 +21,13 @@ import { whoosh } from "@remotion/sfx";
 // -----------------------------------------------------------------------------
 
 const FPS = 30;
-const DURATION_IN_FRAMES = 90 * FPS;
-const FRAMES_PER_CHAPTER = 18 * FPS;
+const DURATION_IN_FRAMES = 60 * FPS;
+const FRAMES_PER_CHAPTER = 12 * FPS;
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const THREE_DPR = 0.78; // Raise to 0.9 or 1.0 if you prefer sharper 3D at the cost of speed.
 
-const SPRING_CONFIG = { damping: 16, stiffness: 105, mass: 0.9 };
+const SPRING_CONFIG = { damping: 14, stiffness: 120, mass: 0.8 };
 const FONT = "Arial, Helvetica, sans-serif";
 
 const CHAPTERS = [
@@ -227,7 +227,7 @@ const ChapterOverlay: React.FC = () => {
       </div>
       <div style={{ position: "absolute", top: 132, left: 76, width: 126, height: 3, background: chapter.accent, opacity: 0.9 }} />
 
-      {/* Lower-third title card, changing every eighteen seconds. */}
+      {/* Lower-third title card, changing every twelve seconds. */}
       <div style={{ position: "absolute", left: 64, right: 64, bottom: 248, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", opacity }}>
         <div style={{ color: chapter.accent, fontSize: 23, fontWeight: 700, letterSpacing: 7, marginBottom: 22 }}>
           {chapter.kicker}
