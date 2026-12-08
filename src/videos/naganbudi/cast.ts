@@ -3,10 +3,10 @@
 // trimmed to two characters and four shots. Reactions land 0-3 f before their word.
 import * as THREE from "three";
 import {
-  Pen, bodyFront, bodySide, NAGAN, BUDI, fxContact, fxShadow,
+  Pen, bodyFront, bodySide, NAGAN, BUDI, fxContact, fxShadow, fxRing,
   Outfit, Expr, FrontOpts, SideOpts,
 } from "./toon";
-import { FPS, clamp01, naganAt, BUDI_AT } from "./story";
+import { FPS, clamp01, naganAt, BUDI_AT, NAGAN_ENTER_START, NAGAN_ENTER_END, PHONE_TAP } from "./story";
 import { NOINK } from "./ink";
 import { cardShade, blobMaterial, CARD_K } from "./cardshade";
 
@@ -197,24 +197,49 @@ const budi = (id: number, t: number): { expr: Expr; prop: FrontOpts["prop"]; loo
     case 3: // tanya: "Lah, emang bisa chat tanpa simpan nomor?" (10.05-12.60)
       if (t < 12.2 - L) return { expr: "smile", prop: null, look: 0, tilt: 0, facing: 0 };
       return { expr: "shock", prop: null, look: -1, tilt: 2, facing: -1 }; // glances toward the door (Nagan)
-    default: // shot 4: Nagan is here — Budi relieved, turned toward her
+    case 4: // Nagan walks in — Budi relieved, turned toward her
       return { expr: "relief", prop: null, look: -1, tilt: 0, facing: -1 };
+    case 5: // listening to Nagan's "Bisa dong... Gampang banget." (16.20-20.05)
+      if (t < 19.4 - L) return { expr: "relief", prop: null, look: -1, tilt: 0, facing: -1 };
+      return { expr: "smile", prop: null, look: -1, tilt: 0, facing: -1 }; // "Gampang banget" lands: he gets it
+    case 6: case 7: case 8: // phone inserts — Budi off-frame; pose unused
+      return { expr: "neutral", prop: null, look: 0, tilt: 0, facing: 0 };
+    case 9: // listening: "Udah, sekarang kamu bisa langsung masuk ke chat..." (38.85-43.75)
+      return { expr: "smile", prop: null, look: -1, tilt: 0, facing: -1 };
+    case 10: // shock CU: "Lah, serius, langsung kebuka gini?" (44.30-46.85)
+      if (t < 44.30 - L) return { expr: "smile", prop: null, look: 0, tilt: 0, facing: 0 };
+      return { expr: "shock", prop: "handsFace", look: 0, tilt: -2, facing: 0 };
+    case 11: // listening: "Iya dong, ini namanya fitur resmi WhatsApp, klik to chat." (47.40-51.50)
+      if (t < 50.6 - L) return { expr: "relief", prop: null, look: -1, tilt: 0, facing: -1 };
+      return { expr: "grin", prop: null, look: -1, tilt: 0, facing: -1 }; // "klik to chat" — the penny drops
+    case 12: // CTA: "Makanya, save video ini buat nanti..." (52.05-56.00) — nodding along
+      return { expr: "smile", prop: null, look: -1, tilt: 0, facing: -1 };
+    default: // shot 13: closing CU "Wah, baru tahu gue." (56.55-58.55) — big relief, to camera
+      if (t < 56.55 - L) return { expr: "smile", prop: null, look: 0, tilt: 0, facing: 0 };
+      return { expr: "relief_open", prop: null, look: 0, tilt: 0, facing: 0 };
   }
 };
 
-/** Nagan: walks in profile f 394-424, then turns front, smile. Her line starts 13.15 s. */
-const nagan = (f: number, t: number, cam: CamInfo): { place: Place; walking: boolean } => {
+/** Nagan: walks in profile f 394-454 (60 f, was 30 f in the 15 s test), then turns front, smile + wave.
+ *  Her line starts 13.15 s. In later two-shots (5, 9, 11, 12) she stands at home, leading. */
+const nagan = (id: number, f: number, t: number, cam: CamInfo): { place: Place; walking: boolean } => {
   const [x, y, z] = naganAt(f);
   const who: Who = { i: 7, o: NAGAN, okey: "nagan" };
   const L = LEAD;
-  const expr: Expr = t < 13.15 - L ? "smile_closed" : "smile";
-  if (f < 424) {
-    const phase = ((f - 394) / 15) % 1;
+  // talking beats: grin on the punchline of each of her blocks
+  const expr: Expr =
+    id === 5 && t >= 19.4 - L ? "grin" : // "Gampang banget."
+    id === 11 && t >= 50.6 - L ? "grin" : // "klik to chat"
+    id === 12 && t >= 55.3 - L ? "grin" : // "...biar nggak ribet lagi."
+    t < 13.15 - L ? "smile_closed" : "smile";
+  if (id === 4 && f < NAGAN_ENTER_END) {
+    const phase = ((f - NAGAN_ENTER_START) / 15) % 1;
     const so: SideOpts = { mode: "march", phase, expr, blink: lidAt(t, 7), stride: 0.9 };
     // she walks toward +x = screen-left, so mirror the (screen-right-facing) side view
     return { place: person(cam, who, x, y, z, { side: true, mirror: true }, {}, so), walking: true };
   }
-  const fo: FrontOpts = { mode: "stand", expr, blink: lidAt(t, 7), facing: 1, look: 1, wave: t < 14.2 ? q(Math.sin(t * 9), 30) : undefined };
+  const waving = id === 4 && t >= 15.1 && t < 16.1;
+  const fo: FrontOpts = { mode: "stand", expr, blink: lidAt(t, 7), facing: 1, look: 1, wave: waving ? q(Math.sin(t * 9), 30) : undefined };
   return { place: person(cam, who, x, y, z, { side: false, mirror: false }, fo, {}), walking: false };
 };
 
@@ -228,11 +253,17 @@ export const stage = (id: number, t: number, cam: CamInfo): Stage => {
     blink: lidAt(t, 3, id === 1 ? [0.40, 1.8] : id === 2 ? [8.0] : id === 3 ? [12.2] : [13.15]) };
   out.places.push(person(cam, { i: 3, o: BUDI, okey: "budi" }, BUDI_AT[0], BUDI_AT[1], BUDI_AT[2], { side: false, mirror: false }, fo, {}));
   blob(out, BUDI_AT[0], BUDI_AT[1], BUDI_AT[2]);
-  // Nagan (shot 4 only)
-  if (id === 4) {
-    const n = nagan(f, t, cam);
+  // Nagan (two-shots: 4 entrance, 5, 9, 11, 12)
+  if ([4, 5, 9, 11, 12].includes(id)) {
+    const n = nagan(id, f, t, cam);
     out.places.push(n.place);
     blob(out, naganAt(f)[0], 0, naganAt(f)[2]);
+  }
+  // Tap ring above the phone when Nagan says "ketuk tombol" (shot 8, ~f 1092, 20 f pulse).
+  // fxRing draws on a 600x600 canvas — cw/ch must be 600, else only clipped arcs show.
+  if (id === 8 && f >= PHONE_TAP - 7 && f < PHONE_TAP + 13) {
+    const k = (f - (PHONE_TAP - 7)) / 20;
+    out.fx.push({ key: `tapring|${f}`, cw: 600, ch: 600, draw: (p) => fxRing(p, k), x: 1.75, y: 0.68, z: 1.35, w: 0.16, h: 0.16, soft: true });
   }
   return out;
 };

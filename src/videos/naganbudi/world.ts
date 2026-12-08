@@ -10,7 +10,7 @@ import { LIGHTS, LOOK } from "./lights";
 import { TONE, CHAR, untone } from "./shade";
 import { NOINK } from "./ink";
 import { Pool, Actor, Fx, stage } from "./cast";
-import { FPS, D0, SHOTS, camAt } from "./story";
+import { FPS, D0, SHOTS, camAt, PHONE_TYPING_START, PHONE_TYPING_END, PHONE_CHAT_OPEN } from "./story";
 
 export const loadKit = (): Promise<Kit> => Promise.resolve({}); // no Kenney GLBs in the room
 
@@ -41,6 +41,7 @@ export class World {
   private lamp: THREE.PointLight;
   private sky: THREE.Mesh; private skyMat: THREE.ShaderMaterial;
   private fog = new THREE.Fog("#16283d", 8, 60);
+  private phoneCv: HTMLCanvasElement; private phoneCtx: CanvasRenderingContext2D; private phoneTex: THREE.CanvasTexture;
   private frustum = new THREE.Frustum();
   private m4 = new THREE.Matrix4(); private v = new THREE.Vector3(); private sph = new THREE.Sphere();
 
@@ -109,11 +110,14 @@ export class World {
     const shade = new THREE.ConeGeometry(0.32, 0.3, 20, 1, true); shade.translate(0, 0.15, 0);
     b.add(shade, lam("roomShade", () => ({ color: "#c98a4b", side: THREE.DoubleSide })), new THREE.Matrix4().makeTranslation(2.6, 1.7, 0.6));
     b.add(boxGeo(V(2.45, 1.68, 0.45), V(2.75, 1.72, 0.75), 0), M.woodDark);
-    // window frame on the back wall, left of centre (moonlight source)
-    for (const [x0, x1, y0, y1] of [[-3.1, -1.7, 1.1, 1.26], [-3.1, -1.7, 2.54, 2.7], [-3.1, -2.94, 1.1, 2.7], [-1.86, -1.7, 1.1, 2.7]] as const)
+    // window frame on the back wall, left of centre (moonlight source).
+    // Shifted 0.8 m further screen-right (x -3.9..-2.5, was -3.1..-1.7): in the MS shot the
+    // frame's right bar used to peek in as a brown strip at the frame edge; the first 0.5 m shift
+    // still left a sliver in the wide two-shot, so it moved another 0.3 m — now fully out.
+    for (const [x0, x1, y0, y1] of [[-3.9, -2.5, 1.1, 1.26], [-3.9, -2.5, 2.54, 2.7], [-3.9, -3.24, 1.1, 2.7], [-2.66, -2.5, 1.1, 2.7]] as const)
       b.add(boxGeo(V(x0, y0, 3.18), V(x1, y1, 3.3), 0), M.frame);
-    b.add(boxGeo(V(-2.48, 1.1, 3.18), V(-2.42, 2.7, 3.3), 0), M.frame); // mullion
-    b.add(boxGeo(V(-3.1, 1.82, 3.18), V(-1.7, 1.88, 3.3), 0), M.frame); // transom
+    b.add(boxGeo(V(-3.28, 1.1, 3.18), V(-3.22, 2.7, 3.3), 0), M.frame); // mullion
+    b.add(boxGeo(V(-3.9, 1.82, 3.18), V(-2.5, 1.88, 3.3), 0), M.frame); // transom
     // a shelf with books, far left, for depth
     b.add(boxGeo(V(-5.6, 1.0, 3.1), V(-4.2, 1.06, 3.3), 0), M.wood);
     for (let i = 0; i < 6; i++)
@@ -123,16 +127,108 @@ export class World {
     // window glass (unlit painted night sky + moon) + glowing phone screen (unlit)
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.6),
       new THREE.MeshBasicMaterial({ map: windowTex() }));
-    glass.position.set(-2.4, 1.9, 3.19); glass.layers.set(NOINK);
+    glass.position.set(-3.2, 1.9, 3.19); glass.layers.set(NOINK);
     R.add(glass);
+    // glowing phone screen — dynamic CanvasTexture: browser home -> typing wa.me/6281234567890
+    // (f 851-1000, chars appear as Nagan spells the number) -> wa.me landing with the green
+    // "Lanjutkan ke Chat" button (f 1000-1150) -> WhatsApp chat (f >= 1150, chat opens).
+    // Texture rotated 180 deg: the plane lies flat with its +y edge toward the insert camera,
+    // so without the rotation the text would read upside-down from the camera.
+    this.phoneCv = document.createElement("canvas");
+    this.phoneCv.width = 512; this.phoneCv.height = 1024;
+    this.phoneCtx = this.phoneCv.getContext("2d")!;
+    this.phoneTex = new THREE.CanvasTexture(this.phoneCv);
+    this.phoneTex.colorSpace = THREE.SRGBColorSpace;
+    this.phoneTex.center.set(0.5, 0.5); this.phoneTex.rotation = Math.PI;
+    this.drawPhone(0);
     const phone = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.32),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 3.2, 2.6) })); // HDR teal glow for the bloom pass
-    phone.position.set(1.75, 0.64, 1.35); phone.rotation.set(-Math.PI / 2 + 0.25, 0, 0.5); phone.layers.set(NOINK);
+      new THREE.MeshBasicMaterial({ map: this.phoneTex }));
+    phone.position.set(1.75, 0.645, 1.35); phone.rotation.set(-Math.PI / 2 + 0.03, 0, 0.12); phone.layers.set(NOINK);
+    // NOTE: the screen must lie almost flat — at -PI/2+0.25 the near half sank below the
+    // phone-body top (0.6375) and was hidden, so only ~45% of the canvas showed.
     R.add(phone);
     const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.015, 0.34),
       new THREE.MeshLambertMaterial({ color: "#101014" }));
-    phoneBody.position.set(1.75, 0.63, 1.35); phoneBody.rotation.y = 0.5;
+    phoneBody.position.set(1.75, 0.63, 1.35); phoneBody.rotation.y = 0.12;
     R.add(phoneBody);
+  }
+
+  /** Phone screen for the tutorial insert shots (canvas 512x1024, drawn per frame). */
+  private drawPhone(f: number) {
+    const g = this.phoneCtx, W = 512, H = 1024;
+    const NUM = "6281234567890";
+    const rr = (x: number, y: number, w: number, h: number, r: number) => {
+      g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+      g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+    };
+    if (f >= PHONE_CHAT_OPEN) {
+      // --- WhatsApp chat (chat opens at f 1150) ---
+      g.fillStyle = "#0b141a"; g.fillRect(0, 0, W, H);
+      g.fillStyle = "#075e54"; g.fillRect(0, 0, W, 110);
+      g.fillStyle = "#ffffff"; g.font = "bold 40px sans-serif"; g.textBaseline = "middle";
+      g.fillText("Penjual", 90, 52);
+      g.fillStyle = "#bfe3d8"; g.font = "28px sans-serif"; g.fillText("online", 90, 88);
+      g.beginPath(); g.arc(48, 55, 30, 0, Math.PI * 2); g.fillStyle = "#d9fdd3"; g.fill();
+      g.fillStyle = "#25d366"; g.font = "bold 30px sans-serif"; g.textAlign = "center"; g.fillText("P", 48, 56); g.textAlign = "left";
+      // incoming bubble
+      g.fillStyle = "#202c33"; rr(24, 150, 380, 96, 20); g.fill();
+      g.fillStyle = "#e9edef"; g.font = "30px sans-serif";
+      g.fillText("Halo kak, barangnya", 44, 182); g.fillText("masih ada?", 44, 218);
+      // outgoing bubble
+      g.fillStyle = "#005c4b"; rr(108, 270, 380, 96, 20); g.fill();
+      g.fillStyle = "#e9edef"; g.fillText("Iya, masih. Harganya", 128, 302); g.fillText("berapa ya?", 128, 338);
+      // input bar
+      g.fillStyle = "#202c33"; rr(24, 920, 464, 72, 36); g.fill();
+      g.fillStyle = "#8696a0"; g.font = "30px sans-serif"; g.fillText("Ketik pesan", 48, 956);
+      this.phoneTex.needsUpdate = true;
+      return;
+    }
+    // --- Browser ---
+    g.fillStyle = "#f8f9fa"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, 60);
+    g.fillStyle = "#5f6368"; g.font = "26px sans-serif"; g.textBaseline = "middle";
+    g.fillText("21.15", 24, 30);
+    // address bar
+    g.fillStyle = "#e8eaed"; rr(24, 84, 464, 64, 32); g.fill();
+    g.fillStyle = "#202124"; g.font = "bold 34px sans-serif";
+    if (f < PHONE_TYPING_START) {
+      g.fillStyle = "#5f6368"; g.font = "30px sans-serif";
+      g.fillText("Cari atau ketik alamat web", 48, 116);
+      // shortcut tiles
+      const tiles: [string, string][] = [["G", "#4285f4"], ["▶", "#ff0000"], ["W", "#25d366"], ["C", "#ea4335"]];
+      tiles.forEach(([ch, col], i) => {
+        const x = 48 + i * 116;
+        g.fillStyle = col; g.beginPath(); g.arc(x + 40, 260, 40, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "#ffffff"; g.font = "bold 36px sans-serif"; g.textAlign = "center"; g.fillText(ch, x + 40, 262); g.textAlign = "left";
+      });
+      g.fillStyle = "#5f6368"; g.font = "26px sans-serif";
+      g.fillText("Google", 56, 320); g.fillText("YouTube", 156, 320); g.fillText("WA", 292, 320); g.fillText("Chrome", 388, 320);
+    } else {
+      const n = f < PHONE_TYPING_END
+        ? Math.min(NUM.length, Math.floor(((f - PHONE_TYPING_START) / (PHONE_TYPING_END - PHONE_TYPING_START)) * NUM.length))
+        : NUM.length;
+      const url = "wa.me/" + NUM.slice(0, n);
+      g.fillText(url, 48, 116);
+      if (Math.floor(f / 15) % 2 === 0) { // blinking cursor
+        const w = g.measureText(url).width;
+        g.fillRect(48 + w + 6, 96, 4, 40);
+      }
+      if (f >= PHONE_TYPING_END) {
+        // wa.me landing: WhatsApp mark + green "Lanjutkan ke Chat" button (pulses gently)
+        const pulse = 0.5 + 0.5 * Math.sin(f * 0.15);
+        g.fillStyle = "#25d366"; g.beginPath(); g.arc(256, 300, 64, 0, Math.PI * 2); g.fill();
+        g.fillStyle = "#ffffff"; g.font = "bold 64px sans-serif"; g.textAlign = "center"; g.fillText("W", 256, 304); g.textAlign = "left";
+        g.fillStyle = "#111b21"; g.font = "bold 38px sans-serif"; g.textAlign = "center";
+        g.fillText("WhatsApp", 256, 420); g.textAlign = "left";
+        g.fillStyle = "#5f6368"; g.font = "28px sans-serif"; g.textAlign = "center";
+        g.fillText("Chat tanpa simpan nomor", 256, 470); g.textAlign = "left";
+        const bh = 84 + pulse * 8;
+        g.fillStyle = "#25d366"; rr(56, 560 - bh / 2 + 42, 400, bh, 42); g.fill();
+        g.fillStyle = "#ffffff"; g.font = "bold 36px sans-serif"; g.textAlign = "center";
+        g.fillText("Lanjutkan ke Chat", 256, 602); g.textAlign = "left";
+      }
+    }
+    this.phoneTex.needsUpdate = true;
   }
 
   private actor(i: number) { while (this.actors.length <= i) this.actors.push(new Actor(this.root)); return this.actors[i]; }
@@ -140,6 +236,8 @@ export class World {
 
   update(id: number, f: number, cam: THREE.PerspectiveCamera, scene: THREE.Scene) {
     const t = f / FPS, s = SHOTS[id - 1], L = LIGHTS[s.light];
+    // phone screen is only readable in the insert shots (6-8) — redraw then
+    if (f >= 600 && f <= 1170) this.drawPhone(f);
     // ---- camera ----
     const c = camAt(id, f);
     cam.position.set(...c.pos); cam.up.set(0, 1, 0); cam.lookAt(...c.look); cam.rotateZ(c.roll);

@@ -121,7 +121,7 @@ export const NaganBudiComposition = () => {
     <Composition
       id="NaganBudi"
       component={NaganBudiShort}
-      durationInFrames={450}
+      durationInFrames={1800}
       fps={30}
       width={1080}
       height={1920}
